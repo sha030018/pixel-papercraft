@@ -918,7 +918,7 @@ window.DEFAULT_SKINS = {
       $('interactHint').innerHTML='<b>提示：</b>221 种原版贴图可搜索筛选；选纹理后点面贴图，或用「全部面 / 四侧面 / 顶底」批量贴';
       buildBlockOptions();
     }else if(['character','mini','heads'].includes(id)){
-      $('instBody').innerHTML='<ol><li>选择预设皮肤、上传本地皮肤 PNG，或输入玩家名获取皮肤。</li><li>选择皮肤模型 Default / Wide / Slim。</li><li>点击图纸上的部位可开关该部位的 Overlay（帽子 / 夹克 / 袖子 / 裤腿）外层纸片。</li><li>下载或直接打印 A4 图纸，选择 100% 实际大小。</li></ol>';
+      $('instBody').innerHTML='<ol><li>选择预设皮肤、上传本地皮肤 PNG，或按角色名从 LittleSkin / Mojang 在线获取皮肤（需联网）。</li><li>选择皮肤模型 Default / Wide / Slim；在线获取或上传 PNG 时会自动识别 Slim 手臂。</li><li>点击图纸上的部位可开关该部位的 Overlay（帽子 / 夹克 / 袖子 / 裤腿）外层纸片。</li><li>下载或直接打印 A4 图纸，选择 100% 实际大小。</li></ol>';
       $('interactHint').innerHTML='<b>提示：</b>点击图纸中的部位即可开关该部位的 Overlay 外层（帽子 / 夹克 / 袖子 / 裤腿）';
       buildCharacterOptions();
       await loadPresetSkin(state.presetSkin);
@@ -950,6 +950,18 @@ window.DEFAULT_SKINS = {
     $('btnPrintOpt').onclick=()=>window.print();
   }
 
+  function detectSlim(canvas){
+    if(!canvas || canvas.width!==64 || canvas.height!==64) return false;
+    const d=canvas.getContext('2d').getImageData(44,17,4,13).data;
+    for(let i=3;i<d.length;i+=4) if(d[i]>16) return false;
+    return true;
+  }
+  function applySkinModelAuto(canvas){
+    const slim=detectSlim(canvas);
+    state.skinModel=slim?'Slim':'Wide';
+    if($('skinModel')) $('skinModel').value=slim?'Slim (Alex)':'Wide (Default)';
+    return slim;
+  }
   async function loadPresetSkin(name){
     const b64=window.DEFAULT_SKINS[name];
     if(!b64) return;
@@ -967,7 +979,9 @@ window.DEFAULT_SKINS = {
       '<div class="field"><label>Model</label><select id="skinModel"><option>Wide (Default)</option><option>Slim (Alex)</option></select></div>'+
       '<div class="skinprev" id="skinPrevBox"></div>'+
       '<div class="field"><label>Upload Skin file</label><input type="file" id="skinFile" accept="image/png" style="font-size:11px"></div>'+
-      '<div class="field"><label>Fetch skin by username</label><div class="row"><input type="text" id="skinUser" placeholder="Minecraft username"><button class="btn" id="btnFetch">Fetch</button></div><div class="hint">通过 mc-heads.net 在线获取，需联网</div></div>'+
+      '<div class="field"><label>Fetch skin by username</label>'+
+        '<div class="row"><select id="skinSource" style="flex:0 0 132px"><option value="littleskin">LittleSkin</option><option value="mojang">Mojang / mc-heads</option></select><input type="text" id="skinUser" placeholder="角色名 / username" style="flex:1"><button class="btn" id="btnFetch">Fetch</button></div>'+
+        '<div class="hint">LittleSkin: littleskin.cn/skin/角色名.png（第三方皮肤站，需联网）；Mojang: mc-heads.net（正版皮肤）</div></div>'+
       '<label class="check"><input type="checkbox" id="optOverlays" checked> 包含 Overlay 外层面片</label>'+
       commonOptions();
     $('skinPreset').value=state.presetSkin;
@@ -978,16 +992,33 @@ window.DEFAULT_SKINS = {
     $('skinFile').onchange=e=>{
       const f=e.target.files[0]; if(!f) return;
       const r=new FileReader(); r.onload=async()=>{
-        try{ state.skinCanvas=await G.skinToCanvas(r.result); state.presetSkin=''; $('skinPreset').value=''; skinPreview(state.skinCanvas); rebuildPieces(); toast('皮肤已载入'); }
+        try{
+          state.skinCanvas=await G.skinToCanvas(r.result);
+          state.presetSkin=''; $('skinPreset').value='';
+          const slim=applySkinModelAuto(state.skinCanvas);
+          skinPreview(state.skinCanvas); rebuildPieces();
+          toast('皮肤已载入'+(slim?'（自动识别 Slim）':''));
+        }
         catch(err){ toast('无法读取该图片'); }
       }; r.readAsDataURL(f);
     };
     $('btnFetch').onclick=async()=>{
-      const n=$('skinUser').value.trim(); if(!n) return toast('请输入玩家名');
+      const n=$('skinUser').value.trim(); if(!n) return toast('请输入角色名');
+      if(!/^[A-Za-z0-9_]{1,16}$/.test(n)) return toast('角色名须为 1-16 位字母/数字/下划线');
+      const src=$('skinSource').value;
+      const url=src==='littleskin'
+        ? 'https://littleskin.cn/skin/'+encodeURIComponent(n)+'.png'
+        : 'https://mc-heads.net/skin/'+encodeURIComponent(n);
+      const btn=$('btnFetch'); btn.disabled=true; btn.textContent='...';
       try{
-        state.skinCanvas=await G.skinToCanvas('https://mc-heads.net/skin/'+encodeURIComponent(n));
-        state.presetSkin=''; $('skinPreset').value=''; skinPreview(state.skinCanvas); rebuildPieces(); toast('已获取 '+n+' 的皮肤');
-      }catch(err){ toast('获取失败，请检查用户名或改用上传皮肤'); }
+        state.skinCanvas=await G.skinToCanvas(url);
+        state.presetSkin=''; $('skinPreset').value='';
+        const slim=applySkinModelAuto(state.skinCanvas);
+        skinPreview(state.skinCanvas); rebuildPieces();
+        toast('已获取 '+n+' 的皮肤'+(slim?'（自动识别 Slim）':''));
+      }catch(err){
+        toast(src==='littleskin'?'LittleSkin 未找到该角色或网络受限，可换 Mojang 源或上传 PNG':'获取失败，请检查用户名或改用上传皮肤');
+      }finally{ btn.disabled=false; btn.textContent='Fetch'; }
     };
     bindCommon();
   }
