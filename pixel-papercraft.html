@@ -908,7 +908,7 @@ window.DEFAULT_SKINS = {
     view('work');
     state={ showFolds:true, showLabels:true, pxMm:3.0, zoom:0.62,
             skinCanvas:null, presetSkin:Object.keys(window.DEFAULT_SKINS||{})[0]||'Steve',
-            skinModel:'Default', overlays:true,
+            skinName:'', skinModelMode:'Auto', skinModel:'Wide', overlays:true,
             faces:{}, tex:'Grass Top', rot:0, flip:false, tint:'none', blockType:'Block',
             erase:false, texCache:{}, customAtlas:null,
             legoCols:2, legoRows:4, legoType:'Brick', legoColor:'Red', legoColorRGB:G.LEGO_COLORS.Red, legoStuds:true };
@@ -918,7 +918,7 @@ window.DEFAULT_SKINS = {
       $('interactHint').innerHTML='<b>提示：</b>221 种原版贴图可搜索筛选；选纹理后点面贴图，或用「全部面 / 四侧面 / 顶底」批量贴';
       buildBlockOptions();
     }else if(['character','mini','heads'].includes(id)){
-      $('instBody').innerHTML='<ol><li>选择预设皮肤、上传本地皮肤 PNG，或按角色名从 LittleSkin / Mojang 在线获取皮肤（需联网）。</li><li>选择皮肤模型 Default / Wide / Slim；在线获取或上传 PNG 时会自动识别 Slim 手臂。</li><li>点击图纸上的部位可开关该部位的 Overlay（帽子 / 夹克 / 袖子 / 裤腿）外层纸片。</li><li>下载或直接打印 A4 图纸，选择 100% 实际大小。</li></ol>';
+      $('instBody').innerHTML='<ol><li>选择预设皮肤、上传本地皮肤 PNG，或按角色名从 LittleSkin / Mojang 在线获取皮肤（需联网）。</li><li>Model 选 Auto 时按角色名自动匹配 Slim / Wide：优先用你手动保存过的偏好，其次内置角色名表，未知角色名默认 Wide；选 Mojang 源时会再尝试读取官方档案的 model 字段。</li><li>手动选一次 Slim 或 Wide 会记住该角色名，下次输入同名自动套用；点「重置」可清除该角色名的记忆。</li><li>点击图纸上的部位可开关该部位的 Overlay（帽子 / 夹克 / 袖子 / 裤腿）外层纸片；打印选 A4 100% 实际大小。</li></ol>';
       $('interactHint').innerHTML='<b>提示：</b>点击图纸中的部位即可开关该部位的 Overlay 外层（帽子 / 夹克 / 袖子 / 裤腿）';
       buildCharacterOptions();
       await loadPresetSkin(state.presetSkin);
@@ -950,24 +950,64 @@ window.DEFAULT_SKINS = {
     $('btnPrintOpt').onclick=()=>window.print();
   }
 
-  function detectSlim(canvas){
-    if(!canvas || canvas.width!==64 || canvas.height!==64) return false;
-    const d=canvas.getContext('2d').getImageData(44,17,4,13).data;
-    for(let i=3;i<d.length;i+=4) if(d[i]>16) return false;
-    return true;
+  // 角色名 → 皮肤模型匹配表：内置常见角色 + 用户保存过的偏好，不再靠像素猜测
+  const NAME_MODEL_BUILTIN = {
+    'alex':'Slim', 'mhf_alex':'Slim',
+    'steve':'Wide', 'mhf_steve':'Wide', 'notch':'Wide', 'jeb_':'Wide', 'dinnerbone':'Wide',
+    'grumm':'Wide', 'herobrine':'Wide', 'technoblade':'Wide', 'dream':'Wide',
+    'sapnap':'Wide', 'georgenotfound':'Wide'
+  };
+  const MODEL_MEM_KEY='ppc_name_models';
+  function nameModelMap(){
+    try{ return JSON.parse(localStorage.getItem(MODEL_MEM_KEY)||'{}')||{}; }catch(e){ return {}; }
   }
-  function applySkinModelAuto(canvas){
-    const slim=detectSlim(canvas);
-    state.skinModel=slim?'Slim':'Wide';
-    if($('skinModel')) $('skinModel').value=slim?'Slim (Alex)':'Wide (Default)';
-    return slim;
+  function saveNameModel(name, model){
+    if(!name || !/^[A-Za-z0-9_]{1,16}$/.test(name)) return;
+    try{
+      const m=nameModelMap(), k=name.toLowerCase();
+      if(model==='Auto') delete m[k]; else m[k]=model;
+      localStorage.setItem(MODEL_MEM_KEY, JSON.stringify(m));
+    }catch(e){}
+  }
+  function modelByName(name){
+    const k=(name||'').toLowerCase(), m=nameModelMap();
+    if(m[k]) return {model:m[k], via:'已保存的偏好'};
+    if(NAME_MODEL_BUILTIN[k]) return {model:NAME_MODEL_BUILTIN[k], via:'内置角色名'};
+    return {model:'Wide', via:'默认'};
+  }
+  function applySkinModel(name, manual, forced){
+    if(name) state.skinName=name;
+    const r=modelByName(state.skinName);
+    state.skinModel = forced || (manual ? state.skinModelMode : r.model);
+    if($('skinModel')) $('skinModel').value = state.skinModelMode==='Auto'
+      ? 'Auto' : (state.skinModel==='Slim'?'Slim (Alex)':'Wide (Default)');
+    return {model:state.skinModel, via:r.via};
+  }
+  // Mojang 官方档案的 textures.SKIN.metadata.model；浏览器跨域受限时静默降级
+  async function fetchOfficialModel(name){
+    try{
+      const ctl=new AbortController();
+      const timer=setTimeout(()=>ctl.abort(),2500);
+      const r1=await fetch('https://api.mojang.com/users/profiles/minecraft/'+encodeURIComponent(name),{signal:ctl.signal});
+      const p=await r1.json();
+      if(!p || !p.id) return null;
+      const r2=await fetch('https://sessionserver.mojang.com/session/minecraft/profile/'+encodeURIComponent(p.id),{signal:ctl.signal});
+      const d=await r2.json();
+      const prop=(d.properties||[]).find(x=>x.name==='textures');
+      if(!prop) return null;
+      const tex=JSON.parse(atob(prop.value));
+      const m=tex && tex.textures && tex.textures.SKIN && tex.textures.SKIN.metadata && tex.textures.SKIN.metadata.model;
+      return m==='slim'?'Slim':(m==='classic'?'Wide':null);
+    }catch(e){ return null; }
   }
   async function loadPresetSkin(name){
     const b64=window.DEFAULT_SKINS[name];
     if(!b64) return;
     try{
       state.skinCanvas=await base64ToCanvas(b64);
-      state.presetSkin=name; skinPreview(state.skinCanvas); render();
+      state.presetSkin=name;
+      applySkinModel(name, false);
+      skinPreview(state.skinCanvas); rebuildPieces();
     }catch(e){ toast('预设皮肤加载失败'); }
   }
   function buildCharacterOptions(){
@@ -976,18 +1016,39 @@ window.DEFAULT_SKINS = {
     $('options').innerHTML =
       '<h3>Skin</h3>'+
       '<div class="field"><label>Preset Skin</label><select id="skinPreset"><option value="">None / Custom</option>'+opts+'</select></div>'+
-      '<div class="field"><label>Model</label><select id="skinModel"><option>Wide (Default)</option><option>Slim (Alex)</option></select></div>'+
+      '<div class="field"><label>Model <span style="font-weight:400;color:#4a4a4a">按角色名自动匹配</span></label><div class="row"><select id="skinModel" style="flex:1"><option value="Auto">Auto (按角色名)</option><option value="Wide (Default)">Wide (Default)</option><option value="Slim (Alex)">Slim (Alex)</option></select><button class="btn sm" id="btnResetModel" title="清除当前角色名的模型记忆">重置</button></div></div>'+
       '<div class="skinprev" id="skinPrevBox"></div>'+
-      '<div class="field"><label>Upload Skin file</label><input type="file" id="skinFile" accept="image/png" style="font-size:11px"></div>'+
+      '<div class="field"><label>Upload Skin file</label><input type="file" id="skinFile" accept="image/png" style="font-size:11px"><div class="hint">文件名若为合法角色名，也会按角色名匹配模型</div></div>'+
       '<div class="field"><label>Fetch skin by username</label>'+
         '<div class="row"><select id="skinSource" style="flex:0 0 132px"><option value="littleskin">LittleSkin</option><option value="mojang">Mojang / mc-heads</option></select><input type="text" id="skinUser" placeholder="角色名 / username" style="flex:1"><button class="btn" id="btnFetch">Fetch</button></div>'+
-        '<div class="hint">LittleSkin: littleskin.cn/skin/角色名.png（第三方皮肤站，需联网）；Mojang: mc-heads.net（正版皮肤）</div></div>'+
+        '<div class="hint">LittleSkin: littleskin.cn/skin/角色名.png（需联网）；Mojang: mc-heads.net（正版皮肤，Auto 时额外读官方 model 字段）</div></div>'+
       '<label class="check"><input type="checkbox" id="optOverlays" checked> 包含 Overlay 外层面片</label>'+
       commonOptions();
     $('skinPreset').value=state.presetSkin;
+    $('skinModel').value=state.skinModelMode==='Auto'?'Auto':(state.skinModel==='Slim'?'Slim (Alex)':'Wide (Default)');
     state.pxMm = 3.0;
     $('skinPreset').onchange=e=>{ if(e.target.value) loadPresetSkin(e.target.value); else {state.skinCanvas=null;skinPreview(null);render();} };
-    $('skinModel').onchange=e=>{ state.skinModel=e.target.value==='Slim (Alex)'?'Slim':'Wide'; render(); };
+    $('skinModel').onchange=e=>{
+      const v=e.target.value;
+      state.skinModelMode=v==='Auto'?'Auto':(v==='Slim (Alex)'?'Slim':'Wide');
+      if(state.skinModelMode==='Auto'){
+        const r=applySkinModel(state.skinName, false);
+        toast(state.skinName ? '按角色名匹配：'+state.skinName+' → '+(r.model==='Slim'?'Slim':'Default')+'（'+r.via+'）' : '已开启按角色名自动匹配');
+      }else{
+        applySkinModel(state.skinName, true);
+        if(state.skinName) saveNameModel(state.skinName, state.skinModelMode);
+        toast('已设为 '+(state.skinModelMode==='Slim'?'Slim':'Default')+(state.skinName?'，并记住 '+state.skinName:''));
+      }
+      rebuildPieces();
+    };
+    $('btnResetModel').onclick=()=>{
+      if(!state.skinName) return toast('当前没有角色名可重置');
+      saveNameModel(state.skinName, 'Auto');
+      state.skinModelMode='Auto';
+      const r=applySkinModel(state.skinName, false);
+      rebuildPieces();
+      toast('已清除 '+state.skinName+' 的模型记忆 → '+(r.model==='Slim'?'Slim':'Default')+'（'+r.via+'）');
+    };
     $('optOverlays').onchange=e=>{ state.overlays=e.target.checked; rebuildPieces(); };
     $('skinFile').onchange=e=>{
       const f=e.target.files[0]; if(!f) return;
@@ -995,9 +1056,11 @@ window.DEFAULT_SKINS = {
         try{
           state.skinCanvas=await G.skinToCanvas(r.result);
           state.presetSkin=''; $('skinPreset').value='';
-          const slim=applySkinModelAuto(state.skinCanvas);
+          const base=f.name.replace(/\.[^.]+$/,'');
+          const nm=/^[A-Za-z0-9_]{1,16}$/.test(base)?base:'';
+          const res=applySkinModel(nm, state.skinModelMode!=='Auto');
           skinPreview(state.skinCanvas); rebuildPieces();
-          toast('皮肤已载入'+(slim?'（自动识别 Slim）':''));
+          toast('皮肤已载入'+(nm ? ' · '+nm+' → '+(res.model==='Slim'?'Slim':'Default')+'（'+res.via+'）' : ' · 请在 Model 中选 Slim / Default'));
         }
         catch(err){ toast('无法读取该图片'); }
       }; r.readAsDataURL(f);
@@ -1013,9 +1076,14 @@ window.DEFAULT_SKINS = {
       try{
         state.skinCanvas=await G.skinToCanvas(url);
         state.presetSkin=''; $('skinPreset').value='';
-        const slim=applySkinModelAuto(state.skinCanvas);
+        let r=applySkinModel(n, state.skinModelMode!=='Auto');
+        let via=r.via;
+        if(state.skinModelMode==='Auto' && src==='mojang'){
+          const meta=await fetchOfficialModel(n);
+          if(meta){ applySkinModel(n, false, meta); via='官方档案'; }
+        }
         skinPreview(state.skinCanvas); rebuildPieces();
-        toast('已获取 '+n+' 的皮肤'+(slim?'（自动识别 Slim）':''));
+        toast('已获取 '+n+' 的皮肤 · '+(state.skinModel==='Slim'?'Slim':'Default')+'（'+via+'）');
       }catch(err){
         toast(src==='littleskin'?'LittleSkin 未找到该角色或网络受限，可换 Mojang 源或上传 PNG':'获取失败，请检查用户名或改用上传皮肤');
       }finally{ btn.disabled=false; btn.textContent='Fetch'; }
