@@ -976,23 +976,30 @@ window.DEFAULT_SKINS = {
     return {model:'Wide', via:'默认'};
   }
   function applySkinModel(name, manual, forced){
-    if(name) state.skinName=name;
+    state.skinName = name || '';
     const r=modelByName(state.skinName);
     state.skinModel = forced || (manual ? state.skinModelMode : r.model);
     if($('skinModel')) $('skinModel').value = state.skinModelMode==='Auto'
       ? 'Auto' : (state.skinModel==='Slim'?'Slim (Alex)':'Wide (Default)');
+    const via = forced ? '官方档案' : (manual ? '手动选择' : r.via);
+    if($('modelVia')) $('modelVia').textContent = '当前：'+(state.skinName||'未命名皮肤')+' → '+
+      (state.skinModel==='Slim'?'Slim':'Default')+'（'+via+'）';
     return {model:state.skinModel, via:r.via};
   }
   // Mojang 官方档案的 textures.SKIN.metadata.model；浏览器跨域受限时静默降级
   async function fetchOfficialModel(name){
-    try{
+    async function getJson(url){
       const ctl=new AbortController();
       const timer=setTimeout(()=>ctl.abort(),2500);
-      const r1=await fetch('https://api.mojang.com/users/profiles/minecraft/'+encodeURIComponent(name),{signal:ctl.signal});
-      const p=await r1.json();
+      try{
+        const r=await fetch(url,{signal:ctl.signal});
+        return await r.json();
+      }finally{ clearTimeout(timer); }
+    }
+    try{
+      const p=await getJson('https://api.mojang.com/users/profiles/minecraft/'+encodeURIComponent(name));
       if(!p || !p.id) return null;
-      const r2=await fetch('https://sessionserver.mojang.com/session/minecraft/profile/'+encodeURIComponent(p.id),{signal:ctl.signal});
-      const d=await r2.json();
+      const d=await getJson('https://sessionserver.mojang.com/session/minecraft/profile/'+encodeURIComponent(p.id));
       const prop=(d.properties||[]).find(x=>x.name==='textures');
       if(!prop) return null;
       const tex=JSON.parse(atob(prop.value));
@@ -1016,7 +1023,7 @@ window.DEFAULT_SKINS = {
     $('options').innerHTML =
       '<h3>Skin</h3>'+
       '<div class="field"><label>Preset Skin</label><select id="skinPreset"><option value="">None / Custom</option>'+opts+'</select></div>'+
-      '<div class="field"><label>Model <span style="font-weight:400;color:#4a4a4a">按角色名自动匹配</span></label><div class="row"><select id="skinModel" style="flex:1"><option value="Auto">Auto (按角色名)</option><option value="Wide (Default)">Wide (Default)</option><option value="Slim (Alex)">Slim (Alex)</option></select><button class="btn sm" id="btnResetModel" title="清除当前角色名的模型记忆">重置</button></div></div>'+
+      '<div class="field"><label>Model <span style="font-weight:400;color:#4a4a4a">按角色名自动匹配</span></label><div class="row"><select id="skinModel" style="flex:1"><option value="Auto">Auto (按角色名)</option><option value="Wide (Default)">Wide (Default)</option><option value="Slim (Alex)">Slim (Alex)</option></select><button class="btn sm" id="btnResetModel" title="清除当前角色名的模型记忆">重置</button></div><div class="hint" id="modelVia"></div></div>'+
       '<div class="skinprev" id="skinPrevBox"></div>'+
       '<div class="field"><label>Upload Skin file</label><input type="file" id="skinFile" accept="image/png" style="font-size:11px"><div class="hint">文件名若为合法角色名，也会按角色名匹配模型</div></div>'+
       '<div class="field"><label>Fetch skin by username</label>'+
@@ -1027,7 +1034,7 @@ window.DEFAULT_SKINS = {
     $('skinPreset').value=state.presetSkin;
     $('skinModel').value=state.skinModelMode==='Auto'?'Auto':(state.skinModel==='Slim'?'Slim (Alex)':'Wide (Default)');
     state.pxMm = 3.0;
-    $('skinPreset').onchange=e=>{ if(e.target.value) loadPresetSkin(e.target.value); else {state.skinCanvas=null;skinPreview(null);render();} };
+    $('skinPreset').onchange=e=>{ if(e.target.value) loadPresetSkin(e.target.value); else {state.skinCanvas=null;applySkinModel('', false);skinPreview(null);render();} };
     $('skinModel').onchange=e=>{
       const v=e.target.value;
       state.skinModelMode=v==='Auto'?'Auto':(v==='Slim (Alex)'?'Slim':'Wide');
@@ -1060,7 +1067,9 @@ window.DEFAULT_SKINS = {
           const nm=/^[A-Za-z0-9_]{1,16}$/.test(base)?base:'';
           const res=applySkinModel(nm, state.skinModelMode!=='Auto');
           skinPreview(state.skinCanvas); rebuildPieces();
-          toast('皮肤已载入'+(nm ? ' · '+nm+' → '+(res.model==='Slim'?'Slim':'Default')+'（'+res.via+'）' : ' · 请在 Model 中选 Slim / Default'));
+          toast('皮肤已载入'+(nm ? ' · '+nm+' → '+(res.model==='Slim'?'Slim':'Default')+'（'+res.via+'）'
+            : (state.skinModelMode!=='Auto' ? ' · 沿用手动模型 '+(state.skinModel==='Slim'?'Slim':'Default')
+              : ' · 请在 Model 中选 Slim / Default')));
         }
         catch(err){ toast('无法读取该图片'); }
       }; r.readAsDataURL(f);
