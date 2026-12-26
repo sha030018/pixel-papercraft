@@ -15,7 +15,7 @@
 
 ## 功能
 
-- **Minecraft 角色**：64×64 / 64×32 皮肤 UV 映射，支持上传 PNG、按角色名从 **LittleSkin**（`littleskin.cn/skin/角色名.png`）或 **Mojang / mc-heads.net** 在线获取皮肤，自动识别 Slim 手臂，Wide / Slim 体型与 Overlay 外层点击开关
+- **Minecraft 角色**：64×64 / 64×32 皮肤 UV 映射，支持上传 PNG、按角色名从 **LittleSkin**（`littleskin.cn/skin/角色名.png`）或 **Mojang / mc-heads.net** 在线获取皮肤；Model 默认 Auto，**按角色名自动匹配 Slim / Wide**（自定义偏好记忆 > 内置角色名表 > 默认 Wide，Mojang 源额外读取官方档案 `metadata.model`），手动选一次即记住该角色名，点「重置」清除；Overlay 外层可点击开关
 - **生物模板**：Creeper / Pig / Enderman，使用原版 64×32 皮肤
 - **Minecraft 方块**：
   - 221 种 Minecraft 1.20.4 原版 16×16 贴图，中英文搜索 + 7 类分类筛选
@@ -28,11 +28,12 @@
 ## 文件说明
 
 - `pixel-papercraft.html` — 完整生成器的源代码，单文件，可直接修改或双击用浏览器打开
-- `PixelPapercraft.exe` — 约 207 KB 的 Windows 单文件启动器，内嵌了上面的 HTML，双击即用，可单独拷贝分发
-- `littleskin_scraper.py` — 配套的 LittleSkin 批量皮肤下载器（Python 3 标准库，零依赖），仅调用 LittleSkin 官方公开只读 API，支持批量下载、披风、限速、`manifest.json` 清单与 `--base64` data URI 导出
+- `PixelPapercraft.exe` — 约 211 KB 的 Windows 单文件启动器，内嵌了上面的 HTML，双击即用，可单独拷贝分发
+- `littleskin_scraper.py` — 配套的 LittleSkin 批量皮肤下载器（Python 3 标准库，零依赖），仅调用 LittleSkin 官方公开只读 API，支持批量下载、披风、限速、`manifest.json` 清单、`--base64` data URI 导出，以及按角色名匹配模型（内置名单 / `--model-map` 自定义 JSON）
 
 ```bash
 python littleskin_scraper.py Steve Notch --cape --json --base64
+python littleskin_scraper.py MySkin --model-map models.json --json   # models.json: {"MySkin": "Slim"}
 ```
 
 ## 打印建议
