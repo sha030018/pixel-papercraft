@@ -355,10 +355,6 @@ window.DEFAULT_SKINS = {
         }else{
           body += '<rect x="'+X.toFixed(2)+'" y="'+Y.toFixed(2)+'" width="'+W.toFixed(2)+'" height="'+H.toFixed(2)+'" fill="none" stroke="#1b1b1b" stroke-width="0.42"/>';
         }
-        // 面方向小标记，方便辨认前/后/左/右/顶/底
-        if(showLabels && f.dir && W>=6 && H>=6){
-          labels += '<text x="'+(X+0.9).toFixed(2)+'" y="'+(Y+2.5).toFixed(2)+'" font-size="2.2" font-weight="800" fill="#1f2b36" opacity="0.85" stroke="#fff" stroke-width="0.45" paint-order="stroke">'+esc(f.dir)+'</text>';
-        }
       }
       // 折痕：白底覆盖实线 + 绿色虚线
       if(showFolds){
@@ -939,7 +935,7 @@ window.DEFAULT_SKINS = {
     return '<div class="divider"></div>'+
       '<div class="field"><label>1 格尺寸 (mm)</label><input type="number" id="optPx" min="1.5" max="10" step="0.1" value="'+state.pxMm+'"><div class="hint">越大纸模越大；放不下自动分成多页 A4，单片超宽时自动缩放</div></div>'+
       '<label class="check"><input type="checkbox" id="optFolds" checked> Show Folds（折痕与粘口）</label>'+
-      '<label class="check"><input type="checkbox" id="optLabels" checked> Show Labels（部位编号）</label>'+
+      '<label class="check"><input type="checkbox" id="optLabels" checked> Show Labels（纸片外部位编号，不印在皮肤上）</label>'+
       '<div class="divider"></div>'+
       '<button class="btn primary" id="btnPrintOpt" style="width:100%">Print / PDF</button>';
   }
