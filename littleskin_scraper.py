@@ -119,23 +119,43 @@ def decode_rgba(data):
     return w, h, bytes(out)
 
 
-def is_slim(data):
-    """启发式：64×64 皮肤右臂最右 1-2 列透明多为 Alex 瘦手臂。"""
-    dec = decode_rgba(data)
-    if not dec:
-        return False
-    w, h, rgba = dec
-    if w != 64 or h != 64:
-        return False
-    # 右臂外侧 UV: x=40..47, y=16..31；Alex 瘦手臂仅占 3px（x=40..42）
-    for y in range(17, 31):
-        for x in range(44, 48):
-            if rgba[(y * w + x) * 4 + 3] > 0:
-                return False
-    return True
+NAME_MODEL_BUILTIN = {
+    "alex": "Slim", "mhf_alex": "Slim",
+    "steve": "Wide", "mhf_steve": "Wide", "notch": "Wide", "jeb_": "Wide",
+    "dinnerbone": "Wide", "grumm": "Wide", "herobrine": "Wide",
+    "technoblade": "Wide", "dream": "Wide", "sapnap": "Wide", "georgenotfound": "Wide",
+}
 
 
-def download(kind, name, base, out_dir, timeout, retries, emit_b64):
+def load_model_map(path):
+    """读取角色名 → 模型映射 JSON，如 {"MySkin": "Slim"}。"""
+    if not path:
+        return {}
+    p = Path(path)
+    if not p.exists():
+        return {}
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            return {}
+        return {str(k).lower(): ("Slim" if str(v).lower() in ("slim", "alex", "true")
+                                 else "Wide") for k, v in d.items()}
+    except Exception:
+        return {}
+
+
+def model_for_name(name, model_map=None):
+    """按角色名匹配模型：自定义映射 > 内置角色名表 > 默认 Wide。"""
+    k = name.lower()
+    m = model_map or {}
+    if k in m:
+        return m[k], "自定义映射"
+    if k in NAME_MODEL_BUILTIN:
+        return NAME_MODEL_BUILTIN[k], "内置角色名"
+    return "Wide", "默认"
+
+
+def download(kind, name, base, out_dir, timeout, retries, emit_b64, model_map=None):
     url = "%s/%s/%s.png" % (base.rstrip("/"), kind, name)
     raw = fetch(url, timeout, retries)
     w, h, _, _ = png_info(raw)
@@ -144,7 +164,10 @@ def download(kind, name, base, out_dir, timeout, retries, emit_b64):
     rec = {"name": name, "kind": kind, "url": url, "file": str(path),
            "width": w, "height": h, "bytes": len(raw)}
     if kind == "skin":
-        rec["slim"] = is_slim(raw)
+        model, via = model_for_name(name, model_map)
+        rec["model"] = model
+        rec["model_via"] = via
+        rec["slim"] = (model == "Slim")
         if emit_b64:
             b64 = base64.b64encode(raw).decode("ascii")
             (out_dir / ("%s_skin.b64.txt" % name)).write_text(
@@ -165,6 +188,7 @@ def main():
     ap.add_argument("--delay", type=float, default=0.3, help="请求间隔秒数（默认 0.3）")
     ap.add_argument("--timeout", type=float, default=15, help="单次超时秒数")
     ap.add_argument("--retries", type=int, default=2, help="失败重试次数")
+    ap.add_argument("--model-map", help="角色名→模型映射 JSON 文件（如 {\"MySkin\": \"Slim\"}）")
     args = ap.parse_args()
 
     names = list(args.names)
@@ -191,6 +215,7 @@ def main():
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    model_map = load_model_map(args.model_map)
     records, failed = [], []
     kinds = ["skin", "cape"] if args.cape else ["skin"]
 
@@ -198,9 +223,9 @@ def main():
         for kind in kinds:
             try:
                 rec = download(kind, name, args.base, out_dir,
-                               args.timeout, args.retries, args.base64)
+                               args.timeout, args.retries, args.base64, model_map)
                 records.append(rec)
-                extra = (" slim(Alex)" if rec.get("slim") else "") if kind == "skin" else ""
+                extra = (" " + rec["model"] + "(" + rec["model_via"] + ")") if kind == "skin" else ""
                 print("[OK] %-16s %-4s %dx%d %dB%s" %
                       (name, kind, rec["width"], rec["height"], rec["bytes"], extra))
             except FileNotFoundError as e:
